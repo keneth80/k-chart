@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.30.1 - 2026-12-04
+
+### Fixed
+
+- Preserve legend visibility when `updateSeries()` replaces a series with the
+  same selector, including color-only updates. Forget visibility when a
+  selector is removed.
+
 ## 1.30.0 - 2026-11-27
 
 ### Added

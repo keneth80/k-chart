@@ -32,6 +32,7 @@ async function main() {
     const container = createContainer();
     const first = makeSeries('first');
     const retained = makeSeries('retained');
+    retained.series.color = '#2563eb';
     const replaced = makeSeries('first');
     const chart = createKChart(configuration(container, [first.series, retained.series]));
     assert.equal(first.calls.render, 0, 'creation must not implicitly render');
@@ -50,20 +51,51 @@ async function main() {
     chart.getState().hiddenSeries.add('retained');
     chart.getState().hiddenSeries.add('stale');
     chart.updateSeries([retained.series]);
-    assert.deepEqual([...chart.getState().hiddenSeries], ['retained'], 'only retained identities keep hidden state');
+    assert.deepEqual([...chart.getState().hiddenSeries], ['retained'], 'only existing selectors keep hidden state');
+    const retainedDestroyCount = retained.calls.destroy;
+    chart.render();
+    assert.equal(retained.calls.destroy, retainedDestroyCount, 'a hidden renderer is not cleaned up again on redraw');
     const replacement = makeSeries('retained');
+    replacement.series.color = '#16a34a';
     chart.updateSeries([replacement.series]);
-    assert.equal(chart.getState().hiddenSeries.size, 0, 'replacement identities start visible');
-    assert.equal(replacement.calls.render, 1);
+    assert.equal(retained.calls.destroy, retainedDestroyCount + 1, 'preserving visibility does not retain the old renderer');
+    assert.deepEqual([...chart.getState().hiddenSeries], ['retained'], 'a color change with the same selector stays hidden');
+    assert.equal(replacement.calls.render, 0, 'the hidden replacement must not render');
 
     const completionBeforeInvalid = chart.whenRenderComplete();
     const svgBeforeInvalid = chart.getState().layers.svg.node();
+    const replacementDestroyCount = replacement.calls.destroy;
     assert.throws(() => chart.updateSeries([replacement.series, makeSeries('retained').series]), /Duplicate KChart series selector/);
     assert.equal(chart.getState().series[0], replacement.series);
-    assert.equal(replacement.calls.destroy, 0, 'invalid updates must not destroy existing objects');
+    assert.equal(replacement.calls.destroy, replacementDestroyCount, 'invalid updates must not destroy existing objects');
     assert.equal(chart.whenRenderComplete(), completionBeforeInvalid, 'invalid updates must not start renders');
     assert.throws(() => createKChart(configuration(container, [replacement.series, replacement.series])), /Duplicate/);
+    assert.equal(replacement.calls.destroy, replacementDestroyCount, 'invalid creation must not destroy existing objects');
     assert.equal(svgBeforeInvalid.parentNode, container, 'invalid creation must not retire the live chart');
+
+    chart.updateSeries([]);
+    assert.equal(chart.getState().hiddenSeries.size, 0, 'removed selectors are pruned');
+    chart.updateSeries([replacement.series]);
+    assert.equal(replacement.calls.render, 1, 'reintroducing a removed selector starts visible');
+
+    const sharedHost = createContainer();
+    const oldHidden = makeSeries('shared-target');
+    let sharedCanvas;
+    const visible = {
+        selector: 'shared-sibling',
+        render({getCanvas}) {
+            sharedCanvas ??= getCanvas('shared-target');
+        }
+    };
+    const sharedChart = createKChart(configuration(sharedHost, [visible, oldHidden.series])).render();
+    sharedChart.getState().hiddenSeries.add('shared-target');
+    sharedChart.render();
+    const hiddenReplacement = makeSeries('shared-target', true);
+    sharedChart.updateSeries([visible, hiddenReplacement.series]);
+    assert.equal(hiddenReplacement.calls.render, 0);
+    assert.equal(hiddenReplacement.calls.destroy, 0, 'a never-rendered hidden replacement must not clean up another renderer');
+    assert.equal(sharedCanvas.parentNode, sharedHost, 'a visible sibling retains its shared canvas');
+    sharedChart.destroy();
 
     const special = makeSeries('sales.[a]:#b "quoted" \\ path', true);
     chart.updateSeries([special.series]);
