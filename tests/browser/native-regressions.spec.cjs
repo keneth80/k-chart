@@ -42,3 +42,60 @@ test('intrinsic padded resize, navigator spacing, and shared canvas ownership', 
     expect(result.overlap).toBe(false);
     expect(result.shared).toEqual({connected:true,count:1,destroyed:0});
 });
+
+test('replacing a hidden SVG line with the same selector preserves legend visibility', async ({page}) => {
+    const initialStroke = 'rgb(0, 80, 200)';
+    const replacementStroke = 'rgb(200, 40, 60)';
+    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="chart"></div>');
+    await page.addScriptTag({path: path.resolve(__dirname, '../../.browser-fixture/runtime.js')});
+
+    await page.evaluate((color) => {
+        const {createKChart, createLineSeries} = window.KChartFixture;
+        const target = {selector: 'target-line', displayName: 'Target', xField: 'x', yField: 'target'};
+        const sibling = createLineSeries({
+            selector: 'sibling-line', displayName: 'Sibling', xField: 'x', yField: 'sibling', color: 'seagreen'
+        });
+        const chart = createKChart({
+            selector: '#chart',
+            width: 320,
+            height: 240,
+            data: [{x: 0, target: 1, sibling: 3}, {x: 1, target: 3, sibling: 2}],
+            axes: [
+                {field: 'x', type: 'number', placement: 'bottom'},
+                {field: 'target', type: 'number', placement: 'left', min: 0, max: 4}
+            ],
+            series: [createLineSeries({...target, color}), sibling],
+            animation: false
+        }).render();
+        window.replaceTargetLine = (nextColor) => {
+            chart.updateSeries([createLineSeries({...target, color: nextColor}), sibling]);
+        };
+    }, initialStroke);
+
+    const chart = page.locator('#chart');
+    const targetLegend = chart.getByRole('button', {name: 'Target', exact: true});
+    const siblingLegend = chart.getByRole('button', {name: 'Sibling', exact: true});
+    const targetCheck = targetLegend.locator('.kchart-legend-check');
+    const targetLine = chart.locator('path.target-line');
+    const siblingLine = chart.locator('path.sibling-line');
+
+    await expect(targetLegend).toHaveAttribute('aria-pressed', 'true');
+    await expect(targetLine).toBeVisible();
+    await expect(targetLine).toHaveCSS('stroke', initialStroke);
+    await expect(siblingLine).toBeVisible();
+
+    await targetCheck.click();
+    await expect(targetLegend).toHaveAttribute('aria-pressed', 'false');
+    await expect(targetLine).toHaveCount(0);
+
+    await page.evaluate((color) => window.replaceTargetLine(color), replacementStroke);
+    await expect(targetLegend).toHaveAttribute('aria-pressed', 'false');
+    await expect(targetLine).toHaveCount(0);
+    await expect(siblingLegend).toHaveAttribute('aria-pressed', 'true');
+    await expect(siblingLine).toBeVisible();
+
+    await targetCheck.click();
+    await expect(targetLegend).toHaveAttribute('aria-pressed', 'true');
+    await expect(targetLine).toBeVisible();
+    await expect(targetLine).toHaveCSS('stroke', replacementStroke);
+});

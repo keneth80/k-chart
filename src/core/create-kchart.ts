@@ -1958,13 +1958,18 @@ const renderSeries = <T = any>(
 
     state.layers.plotGroup.attr('transform', `translate(${state.margin.left}, ${state.margin.top})`);
     state.layers.seriesGroup.selectAll('*').remove();
+    const usage = seriesCanvasUsage.get(state);
 
     // Axis/legend/tooltip stay in the core, while each series owns only its
     // drawing strategy. This is the main extension point that lets KChart mix
     // SVG, Canvas, WebGL, and custom visualizations in one chart.
     state.series.forEach((series: KChartSeries<T>, index: number) => {
         if (state.hiddenSeries.has(series.selector)) {
-            series.destroy?.(state.layers);
+            // A hidden replacement has not rendered and must not tear down shared layers.
+            if (usage.has(series)) {
+                series.destroy?.(state.layers);
+                usage.delete(series);
+            }
             return;
         }
 
@@ -1981,7 +1986,6 @@ const renderSeries = <T = any>(
             .datum(series)
             .attr('class', `${series.selector}-group`);
         const renderData = resolveSeriesRenderData(state.data, state.plotSize, series, xScale, yScale);
-        const usage = seriesCanvasUsage.get(state);
         let ownedCanvases = usage.get(series);
         if (!ownedCanvases) {
             ownedCanvases = new Set<HTMLCanvasElement>();
@@ -2421,7 +2425,6 @@ export const createKChart = <T = any>(
             retained.forEach((item) => canvasUsage.get(item)?.forEach((canvas) => protectedCanvases.add(canvas)));
             previous.forEach((item) => {
                 if (!retained.has(item)) {
-                    state.hiddenSeries.delete(item.selector);
                     const detached: Array<{canvas: HTMLCanvasElement; parent: Node; next: Node | null}> = [];
                     protectedCanvases.forEach((canvas) => {
                         if (canvas.parentNode === container.node()) {
@@ -2446,9 +2449,10 @@ export const createKChart = <T = any>(
                     canvases.delete(canvas);
                 }
             });
-            const retainedSelectors = new Set(series.filter((item) => previous.has(item)).map((item) => item.selector));
+            // Renderer ownership follows instances, but legend visibility follows selectors.
+            const nextSelectors = new Set(series.map((item) => item.selector));
             state.hiddenSeries.forEach((selector) => {
-                if (!retainedSelectors.has(selector)) {
+                if (!nextSelectors.has(selector)) {
                     state.hiddenSeries.delete(selector);
                 }
             });
