@@ -905,6 +905,8 @@ export interface KChartTooltipConfiguration<T = any> {
         x: any;
         y: any;
         color: string;
+        /** Present when another component requested the tooltip by X value. */
+        source?: 'external';
     }) => string;
 }
 
@@ -1141,6 +1143,10 @@ export interface KChartState<T = any> {
 export interface KChartController<T = any> {
     render(): KChartController<T>;
     whenRenderComplete(): Promise<KChartRenderCompleteEvent>;
+    /** Show the nearest visible Cartesian point on a numeric or time X axis. */
+    showTooltipAtX(x: number | Date, seriesSelector?: string): boolean;
+    /** Dismiss only a tooltip opened programmatically. */
+    hideTooltip(): void;
     updateData(data: T[]): KChartController<T>;
     updateAxes(axes: KChartAxis<T>[]): KChartController<T>;
     updateSeries(series: KChartSeries<T>[]): KChartController<T>;

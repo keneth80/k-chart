@@ -26,6 +26,7 @@ import {isCanvasTransferred} from '../series/support/canvas';
 import {resolveScalePosition} from '../series/support/scale';
 import {resolveSeriesRenderData} from '../internal/downsample';
 import {resolveAxisDomain} from './domain';
+import {createExternalTooltipLookup, type ExternalTooltipHit} from './external-tooltip';
 import {applyAxisTickCount} from './ticks';
 import {
     activateLegendFromKeyboard,
@@ -179,6 +180,11 @@ const destroyedCharts = new WeakSet<object>();
 const containerOwners = new WeakMap<HTMLElement, () => void>();
 const chartIds = new WeakMap<object, string>();
 const seriesCanvasUsage = new WeakMap<object, Map<object, Set<HTMLCanvasElement>>>();
+const externalTooltips = new WeakMap<object, {
+    show(x: number | Date, selector?: string): boolean;
+    hide(): void;
+    reposition(): void;
+}>();
 let chartIdSequence = 0;
 const getChartId = (state: object): string => {
     let id = chartIds.get(state);
@@ -1043,7 +1049,8 @@ const formatTooltip = <T = any>(
     state: KChartState<T>,
     data: T,
     series: KChartSeries<T>,
-    color: string
+    color: string,
+    external = false
 ): string => {
     if (state.config.tooltip?.formatter) {
         return state.config.tooltip.formatter({
@@ -1051,7 +1058,8 @@ const formatTooltip = <T = any>(
             series,
             x: series.xField ? data[series.xField] : undefined,
             y: series.yField ? data[series.yField] : undefined,
-            color
+            color,
+            ...(external ? {source: 'external' as const} : {})
         });
     }
 
@@ -1405,6 +1413,8 @@ const renderZoom = <T = any>(state: KChartState<T>): void => {
 };
 
 const renderTooltip = <T = any>(state: KChartState<T>): void => {
+    externalTooltips.get(state)?.hide();
+    externalTooltips.delete(state);
     const tooltipEnabled = state.config.tooltip?.visible === true;
     const tooltipNoteConfiguration = resolveTooltipNoteConfiguration(state);
     const cursorGuide = resolveCursorGuide(state);
@@ -1490,9 +1500,19 @@ const renderTooltip = <T = any>(state: KChartState<T>): void => {
         y: number;
         html: string;
     } | undefined;
+    let externalVisible = false;
+    let tooltipSize: KChartSize;
+    const positionTooltip = ({x, y}: {x: number; y: number}): void => {
+        const {left, top} = resolveTooltipPosition(
+            {x: state.margin.left + x, y: state.margin.top + y}, tooltipSize, state.size
+        );
+        tooltip.style('left', `${left}px`).style('top', `${top}px`);
+    };
     const hideHoverTooltip = (): void => {
         activeTooltipCandidate = undefined;
-        tooltip.style('opacity', 0).style('visibility', 'hidden').attr('aria-hidden', 'true');
+        externalVisible = false;
+        tooltip.style('opacity', 0).style('visibility', 'hidden').attr('aria-hidden', 'true')
+            .attr('data-kchart-tooltip-source', null);
         tooltipEventTarget.attr('aria-describedby', null);
     };
 
@@ -1719,14 +1739,22 @@ const renderTooltip = <T = any>(state: KChartState<T>): void => {
                 return;
             }
 
+            paintTooltip(nearest, keyboardDatum !== undefined);
+    };
+
+    const paintTooltip = (
+        nearest: ExternalTooltipHit<T> & {html?: string}, announce = false, external = false
+    ): void => {
             const tooltipHtml = nearest.html ??
                 formatTooltip(
                     state,
                     nearest.data,
                     nearest.series,
-                    nearest.color
+                    nearest.color,
+                    external
                 );
-            activeTooltipCandidate = {
+            externalVisible = external;
+            activeTooltipCandidate = external ? undefined : {
                 data: nearest.data,
                 series: nearest.series,
                 color: nearest.color,
@@ -1743,16 +1771,14 @@ const renderTooltip = <T = any>(state: KChartState<T>): void => {
                 .join('div')
                 .attr('class', 'kchart-tooltip-content')
                 .html((html) => html);
-            tooltipContent.style(
-                'padding-right',
-                tooltipNoteConfiguration?.enabled ? '36px' : null
-            );
+            const canPin = !external && tooltipNoteConfiguration?.enabled;
+            tooltipContent.style('padding-right', canPin ? '36px' : null);
 
             const pinButton = tooltip
                 .selectAll<HTMLButtonElement, unknown>(
                     'button.kchart-tooltip-pin'
                 )
-                .data(tooltipNoteConfiguration?.enabled ? [undefined] : [])
+                .data(canPin ? [undefined] : [])
                 .join('button')
                 .attr('class', 'kchart-tooltip-pin')
                 .attr('type', 'button')
@@ -1780,27 +1806,63 @@ const renderTooltip = <T = any>(state: KChartState<T>): void => {
                 }
             });
 
-            const tooltipRect = tooltip.node().getBoundingClientRect();
+            tooltipSize = tooltip.node().getBoundingClientRect();
             const overflowing = tooltip.node().scrollHeight > tooltip.node().clientHeight
                 || tooltip.node().scrollWidth > tooltip.node().clientWidth;
-            tooltip.style('pointer-events', overflowing || tooltipNoteConfiguration?.enabled ? 'auto' : 'none')
-                .attr('tabindex', overflowing ? 0 : null)
-                .attr('role', overflowing || tooltipNoteConfiguration?.enabled ? 'group' : 'tooltip')
-                .attr('aria-label', overflowing || tooltipNoteConfiguration?.enabled ? 'Data details' : null);
-            const position = resolveTooltipPosition(
-                {x: state.margin.left + nearest.x, y: state.margin.top + nearest.y},
-                tooltipRect,
-                state.size
-            );
+            const interactive = !external && (overflowing || canPin);
+            tooltip.style('pointer-events', interactive ? 'auto' : 'none')
+                .attr('tabindex', !external && overflowing ? 0 : null)
+                .attr('role', interactive ? 'group' : 'tooltip')
+                .attr('aria-label', interactive ? 'Data details' : null);
+            positionTooltip(nearest);
             tooltip
-                .style('left', `${position.left}px`)
-                .style('top', `${position.top}px`)
                 .style('visibility', 'visible')
                 .style('opacity', 1)
                 .attr('aria-hidden', 'false')
-                .attr('aria-live', keyboardDatum ? 'polite' : 'off');
-            tooltipEventTarget.attr('aria-describedby', `${getChartId(state)}-tooltip`);
+                .attr('aria-live', announce ? 'polite' : 'off')
+                .attr('data-kchart-tooltip-source', external ? 'external' : null);
+            tooltipEventTarget.attr('aria-describedby', external ? null : `${getChartId(state)}-tooltip`);
     };
+
+    if (tooltipEnabled) {
+        const lookup = createExternalTooltipLookup(state);
+        let request: {x: number; selector?: string; hit: ExternalTooltipHit<T>} | undefined;
+        const hide = () => {
+            request = undefined;
+            if (externalVisible) {
+                hideHoverTooltip();
+            }
+        };
+        const show = (x: number | Date, selector?: string, repositionOnly = false): boolean => {
+            if (activeTooltipCandidate) {
+                return false;
+            }
+            const value = x instanceof Date ? x.getTime() : x;
+            const hit = lookup(value, selector);
+            if (!hit) {
+                hide();
+                return false;
+            }
+            const previous = request?.hit;
+            if (repositionOnly && externalVisible && previous && previous.data === hit.data && previous.series === hit.series &&
+                previous.color === hit.color) {
+                positionTooltip(hit);
+            } else {
+                paintTooltip(hit, false, true);
+            }
+            request = {x: value, selector, hit};
+            return true;
+        };
+        externalTooltips.set(state, {
+            show,
+            hide,
+            reposition() {
+                if (externalVisible && request) {
+                    show(request.x, request.selector, true);
+                }
+            }
+        });
+    }
 
     const showPointerTooltip = (event: MouseEvent | PointerEvent): void => {
         const target = overlay.node();
@@ -2299,6 +2361,7 @@ const renderDataUpdate = <T = any>(
             mode: animation.mode,
             phase: 'update'
         });
+        externalTooltips.get(state)?.reposition();
 
         if (rawProgress < 1) {
             state.animationFrame = globalThis.requestAnimationFrame(renderFrame);
@@ -2381,6 +2444,12 @@ export const createKChart = <T = any>(
         },
         whenRenderComplete() {
             return state.renderCompletion.promise;
+        },
+        showTooltipAtX(x, seriesSelector) {
+            return externalTooltips.get(state)?.show(x, seriesSelector) ?? false;
+        },
+        hideTooltip() {
+            externalTooltips.get(state)?.hide();
         },
         updateData(data: T[]) {
             if (destroyedCharts.has(state)) {
@@ -2485,6 +2554,7 @@ export const createKChart = <T = any>(
             }
             // Mutators become chainable no-ops; state and completion remain readable.
             destroyedCharts.add(state as object);
+            externalTooltips.delete(state);
             resizeObserver?.disconnect();
             resizeScheduler.destroy();
             if (typeof window !== 'undefined') {

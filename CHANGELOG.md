@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.31.0 - 2026-12-04
+
+### Added
+
+- Add `showTooltipAtX()` and `hideTooltip()` to synchronize time and numeric
+  tooltips with external controls without replacing local pointer or keyboard
+  tooltips.
+
 ## 1.30.1 - 2026-12-04
 
 ### Fixed

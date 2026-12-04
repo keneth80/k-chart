@@ -266,6 +266,9 @@ chart.destroy();
 ```ts
 type KChartController<T> = {
     render(): KChartController<T>;
+    whenRenderComplete(): Promise<KChartRenderCompleteEvent>;
+    showTooltipAtX(x: number | Date, seriesSelector?: string): boolean;
+    hideTooltip(): void;
     updateData(data: T[]): KChartController<T>;
     updateAxes(axes: KChartAxis<T>[]): KChartController<T>;
     updateSeries(series: KChartSeries<T>[]): KChartController<T>;
@@ -276,6 +279,25 @@ type KChartController<T> = {
 ```
 
 반환값이 다시 controller이기 때문에 `render().updateData(...)`처럼 chaining할 수 있습니다.
+
+### Open a tooltip from another control
+
+With `tooltip: {visible: true}` on a rendered chart, call `showTooltipAtX()`
+with an X-axis value (a number, millisecond timestamp, or `Date`). Optionally
+pass a series selector to restrict the lookup to that series.
+
+```ts
+chart.showTooltipAtX(new Date('2026-01-01T12:00:00Z'), 'traffic');
+chart.hideTooltip();
+```
+
+The method returns `true` when it shows the nearest visible point on a numeric
+or time X axis. Hidden series, missing points, and out-of-plot coordinates do
+not match. It uses the chart tooltip formatter with `source: 'external'`
+instead of invoking pointer hit-testing. It does not pin notes, take focus,
+or replace an active pointer or keyboard tooltip. A redraw dismisses it;
+call `showTooltipAtX()` again to update its position after a redraw.
+`hideTooltip()` leaves pointer and keyboard tooltips alone.
 
 ## Built-In Line Series
 
