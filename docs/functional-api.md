@@ -272,6 +272,8 @@ type KChartController<T> = {
     updateData(data: T[]): KChartController<T>;
     updateAxes(axes: KChartAxis<T>[]): KChartController<T>;
     updateSeries(series: KChartSeries<T>[]): KChartController<T>;
+    setHiddenSeries(selectors: string[]): KChartController<T>;
+    updateGuideLines(config: KChartGuideLineConfiguration): KChartController<T>;
     resize(size?: Partial<KChartSize>): KChartController<T>;
     destroy(): void;
     getState(): KChartState<T>;
@@ -279,6 +281,24 @@ type KChartController<T> = {
 ```
 
 반환값이 다시 controller이기 때문에 `render().updateData(...)`처럼 chaining할 수 있습니다.
+
+### Restore legend visibility and update fixed guides
+
+Set `legend.hiddenSeries` when creating a chart to restore saved visibility
+before the first paint. `setHiddenSeries(selectors)` replaces that selection on
+a live chart, using the same renderer, tooltip, and axis rules as legend clicks.
+Selectors are series keys rather than display names. Unknown selectors are
+ignored, an empty list shows all series, and all known selectors may be hidden.
+
+`updateGuideLines(config)` replaces the top-level fixed guide configuration
+and redraws guides against the current scales. It does not redraw series or
+restart an in-progress animation. The new guides follow the scales during an
+animation or subsequent axis or size changes. If the current top margin has
+no room for a newly added X guide label, it appears inside the plot until the
+next layout pass. Existing guide definitions from
+`options` still combine with the top-level guides unless `visible: false` is set,
+as with the initial configuration. The existing plural
+`KChartGuideLinesConfiguration` type remains supported.
 
 ### Open a tooltip from another control
 

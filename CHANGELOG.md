@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.32.0 - 2026-12-05
+
+### Added
+
+- Restore legend visibility before the first render with `legend.hiddenSeries`
+  and change it on an existing chart with `setHiddenSeries()`.
+- Update fixed guides in place with `updateGuideLines()` without interrupting
+  chart animation or replacing the controller.
+
 ## 1.31.0 - 2026-12-04
 
 ### Added

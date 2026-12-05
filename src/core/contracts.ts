@@ -895,6 +895,8 @@ export interface KChartLegendConfiguration {
     placement?: KChartLegendPlacement;
     itemGap?: number;
     selectable?: boolean;
+    /** Series selectors to hide when the chart is created. */
+    hiddenSeries?: string[];
 }
 
 export interface KChartTooltipConfiguration<T = any> {
@@ -991,6 +993,8 @@ export interface KChartGuideLinesConfiguration {
     x?: KChartFixedGuideLine[];
     y?: KChartFixedGuideLine[];
 }
+
+export type KChartGuideLineConfiguration = KChartGuideLinesConfiguration;
 
 export type KChartRangeNavigatorValue = number | Date;
 export type KChartRangeNavigatorRange = [
@@ -1150,6 +1154,10 @@ export interface KChartController<T = any> {
     updateData(data: T[]): KChartController<T>;
     updateAxes(axes: KChartAxis<T>[]): KChartController<T>;
     updateSeries(series: KChartSeries<T>[]): KChartController<T>;
+    /** Replace the set of hidden series, ignoring unknown selectors. */
+    setHiddenSeries(selectors: string[]): KChartController<T>;
+    /** Update fixed guide lines without rerendering series or restarting animation. */
+    updateGuideLines(config: KChartGuideLineConfiguration): KChartController<T>;
     resize(size?: Partial<KChartSize>): KChartController<T>;
     destroy(): void;
     getState(): KChartState<T>;

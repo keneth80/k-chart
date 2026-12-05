@@ -40,7 +40,7 @@ export const resolveFixedGuideLines = <T = any>(
     ].filter((item) => item.visible !== false);
 };
 
-export const renderGuideLines = <T = any>(state: KChartState<T>): void => {
+export const renderGuideLines = <T = any>(state: KChartState<T>, insetXLabels = false): void => {
     const guideLines = resolveFixedGuideLines(state);
     const guideGroup = state.layers.plotGroup
         .selectAll<SVGGElement, unknown>('g.kchart-fixed-guide-lines')
@@ -128,7 +128,7 @@ export const renderGuideLines = <T = any>(state: KChartState<T>): void => {
         .attr(
             'transform',
             (item) => item.axis === 'x'
-                ? `translate(${item.position}, -20)`
+                ? `translate(${item.position}, ${insetXLabels ? 16 : -20})`
                 : `translate(-12, ${item.position})`
         );
 

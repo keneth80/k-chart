@@ -186,6 +186,26 @@ const chart = createKChart<MetricPoint>({
 // chart.destroy();
 ```
 
+### Update Legend Visibility And Guides
+
+Set `legend.hiddenSeries` to a list of series selectors to start a chart with
+those series hidden. To restore visibility on a live chart, replace that list
+with `setHiddenSeries()`:
+
+```ts
+chart.setHiddenSeries(['value']); // Same visibility as deselecting the series.
+chart.setHiddenSeries([]);       // Show every series.
+```
+
+Use the top-level `guideLines` setting for fixed guides you want to update.
+`updateGuideLines()` updates only the guides and keeps any running animation:
+
+```ts
+chart.updateGuideLines({ y: [{ value: 50, label: 'Target' }] });
+```
+
+See the [controller API](docs/functional-api.md#controller-contract) for details.
+
 ## Choose A Renderer
 
 | Renderer | Use it when | Typical series |

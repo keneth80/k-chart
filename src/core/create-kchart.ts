@@ -74,6 +74,7 @@ import type {
     KChartWheelZoomConfiguration,
     KChartGestureZoomConfiguration,
     KChartZoomConfiguration,
+    KChartGuideLineConfiguration,
     KChartGuideLinesConfiguration,
     KChartRangeNavigatorRange,
     KChartConfiguration,
@@ -176,6 +177,7 @@ const defaultAnimationContext: KChartAnimationContext = {
 };
 
 const animationCancellation = new WeakMap<object, () => void>();
+const insetGuideLabels = new WeakSet<object>();
 const destroyedCharts = new WeakSet<object>();
 const containerOwners = new WeakMap<HTMLElement, () => void>();
 const chartIds = new WeakMap<object, string>();
@@ -892,6 +894,21 @@ const renderGrid = <T = any>(state: KChartState<T>): void => {
     }
 };
 
+const resolveHiddenSeries = <T>(series: KChartSeries<T>[], selectors: Iterable<string>): Set<string> => {
+    const requested = new Set(selectors);
+    return new Set(series.map(({selector}) => selector).filter((selector) => requested.has(selector)));
+};
+
+const applyHiddenSeries = <T>(state: KChartState<T>, selectors: Iterable<string>): void => {
+    const next = resolveHiddenSeries(state.series, selectors);
+    if (next.size === state.hiddenSeries.size && Array.from(next).every((selector) => state.hiddenSeries.has(selector))) {
+        return;
+    }
+    state.hiddenSeries.clear();
+    next.forEach((selector) => state.hiddenSeries.add(selector));
+    render(state);
+};
+
 const renderLegend = <T = any>(state: KChartState<T>): void => {
     const legend = state.config.legend;
     const isVisible = legend?.visible !== false && state.series.length > 0;
@@ -923,12 +940,13 @@ const renderLegend = <T = any>(state: KChartState<T>): void => {
         if (!selectable) {
             return;
         }
-        if (state.hiddenSeries.has(itemData.selector)) {
-            state.hiddenSeries.delete(itemData.selector);
+        const next = new Set(state.hiddenSeries);
+        if (next.has(itemData.selector)) {
+            next.delete(itemData.selector);
         } else {
-            state.hiddenSeries.add(itemData.selector);
+            next.add(itemData.selector);
         }
-        render(state);
+        applyHiddenSeries(state, next);
     };
 
     const item = legendGroup.selectAll<SVGGElement, typeof items[number]>('g.kchart-legend-item')
@@ -2274,6 +2292,7 @@ const render = <T = any>(state: KChartState<T>): void => {
     // Scales are recalculated before every render so custom series always
     // receive the latest coordinate system instead of owning axis state.
     state.scales = resolveScales(state.data, state.axes, state.plotSize);
+    insetGuideLabels.delete(state);
     renderTitle(state);
     renderAxes(state);
     renderGrid(state);
@@ -2321,6 +2340,7 @@ const renderDataUpdate = <T = any>(
     state.margin = sizes.margin;
     state.plotSize = sizes.plotSize;
     const nextScales = resolveScales(state.data, state.axes, state.plotSize);
+    insetGuideLabels.delete(state);
 
     renderChartAccessibility(state);
     renderTitle(state);
@@ -2351,7 +2371,7 @@ const renderDataUpdate = <T = any>(
         renderAxes(state);
         renderGrid(state);
         renderSpecAreas(state);
-        renderGuideLines(state);
+        renderGuideLines(state, insetGuideLabels.has(state));
         const taskCountBeforeFrame = completion.tasks.length;
         renderSeries(state, {
             ...defaultAnimationContext,
@@ -2404,7 +2424,7 @@ export const createKChart = <T = any>(
         colors: config.colors ?? schemeCategory10.slice(),
         scales: [],
         layers: undefined as any,
-        hiddenSeries: new Set<string>(),
+        hiddenSeries: resolveHiddenSeries(config.series, config.legend?.hiddenSeries ?? []),
         zoomTransform: zoomIdentity,
         animationRenderId: 0,
         renderCompletion: createResolvedRenderCompletion()
@@ -2528,6 +2548,27 @@ export const createKChart = <T = any>(
             state.series = series;
             state.config = {...state.config, series};
             return controller.render();
+        },
+        setHiddenSeries(selectors: string[]) {
+            if (!destroyedCharts.has(state)) {
+                applyHiddenSeries(state, selectors);
+            }
+            return controller;
+        },
+        updateGuideLines(config: KChartGuideLineConfiguration) {
+            if (!destroyedCharts.has(state)) {
+                state.config = {...state.config, guideLines: config};
+                const requiredTop = resolveEffectiveMargin(state.config, state.size, state.margin).top;
+                const useInsetLabel = requiredTop > state.margin.top;
+                // Keep a newly added label out of the legend until the next layout pass.
+                if (useInsetLabel) {
+                    insetGuideLabels.add(state);
+                } else {
+                    insetGuideLabels.delete(state);
+                }
+                renderGuideLines(state, useInsetLabel);
+            }
+            return controller;
         },
         resize(size: Partial<KChartSize> = {}) {
             if (destroyedCharts.has(state)) {
